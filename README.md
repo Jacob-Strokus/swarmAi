@@ -43,7 +43,8 @@ pip install -e ".[local]"        # add httpx to serve real brains via Ollama
 ```bash
 swarm brains                     # list available specialized brains
 swarm assemble recon operator    # build a swarm, run one offline turn (mock brains)
-swarm assemble recon operator --local   # serve the real local brains via Ollama
+swarm assemble recon operator --local              # serve the real local brains via Ollama
+swarm assemble recon operator --frontier anthropic # or power the swarm with a frontier model
 ```
 
 ```python
@@ -61,6 +62,27 @@ actions = asyncio.run(swarm.decide(mission))   # {agent_name: Action}  — inten
 
 See `examples/assemble_swarm.py` for the full drive loop against a throwaway toy
 range.
+
+### Backends
+
+A *backend* decides which brain powers each specialist. Local fine-tunes are the
+default; the others are there when you want them:
+
+```python
+from swarm import assemble, local_backend, frontier_backend, mixed_backend
+
+assemble(["recon", "operator"])                                   # mock (offline)
+assemble(["recon", "operator"], backend=local_backend())          # local fine-tuned brains
+assemble(["recon", "operator"], backend=frontier_backend("anthropic"))  # whole swarm on a frontier model
+assemble(                                                          # mix: local by default,
+    ["recon", "operator"],                                        # frontier for the hard specialist
+    backend=mixed_backend(local_backend(), {"operator": frontier_backend("anthropic")}),
+)
+```
+
+Frontier brains aren't fine-tuned on the task — they get the specialization's
+persona and action vocabulary through the prompt. Needs `pip install
+".[frontier]"` and an API key (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`).
 
 ## Minting brains
 

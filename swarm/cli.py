@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from .assembly import assemble, local_backend, mock_backend
+from .assembly import assemble, frontier_backend, local_backend, mock_backend
 from .brains import default_registry
 from .core.mission import Mission
 
@@ -25,14 +25,19 @@ def _cmd_brains(args) -> None:
 
 
 async def _cmd_assemble(args) -> None:
-    backend = local_backend() if args.local else mock_backend()
+    if args.frontier:
+        backend, label = frontier_backend(args.frontier, args.model or None), args.frontier
+    elif args.local:
+        backend, label = local_backend(), "local"
+    else:
+        backend, label = mock_backend(), "mock"
     swarm = assemble(args.specializations, backend=backend)
     mission = Mission(objective=args.objective or "demonstrate one coordinated turn")
     # A single observation to show the swarm emits actions. A real run is driven
     # step by step by the harness; this is just a smoke test.
     swarm.observe({"known_networks": "192.168.1.0/24", "controlled_hosts": "attacker"})
     actions = await swarm.decide(mission)
-    print(f"[swarm: {', '.join(swarm.roster)}]  backend={'local' if args.local else 'mock'}\n")
+    print(f"[swarm: {', '.join(swarm.roster)}]  backend={label}\n")
     for name, action in actions.items():
         print(f"{name:10s} -> {action.to_json()}")
     if not actions:
@@ -49,6 +54,8 @@ def main() -> None:
     a.add_argument("specializations", nargs="+", help="e.g. recon operator triage")
     a.add_argument("--objective", default="", help="mission objective")
     a.add_argument("--local", action="store_true", help="serve real brains via Ollama")
+    a.add_argument("--frontier", choices=["anthropic", "openai"], help="use a frontier lab model instead")
+    a.add_argument("--model", default="", help="override the frontier model name")
 
     args = p.parse_args()
     if args.command == "brains":

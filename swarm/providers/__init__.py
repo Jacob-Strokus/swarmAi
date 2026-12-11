@@ -3,11 +3,13 @@
     from swarm.providers import get_provider
     llm = get_provider()                       # $SWARM_PROVIDER, default "mock"
     llm = get_provider("local", model="swarmai/recon:7b")
+    llm = get_provider("anthropic")            # or "openai" — frontier escalation path
 
-Two concrete providers ship with the runtime: `local` (specialized brains served
-via Ollama) and `mock` (offline). Frontier providers are intentionally not part
-of the runtime — a specialized-brain swarm runs on local models; data-generation
-against a teacher model lives in the training package.
+Providers: `local` (specialized brains via Ollama) and `mock` (offline) are the
+defaults; `anthropic` / `openai` are an optional frontier escalation path for
+hard scenarios (needs the `frontier` extra + an API key). Note the frontier
+*teacher* used to generate training data is separate and lives in the training
+package.
 """
 from __future__ import annotations
 
@@ -25,7 +27,13 @@ def get_provider(name: str | None = None, **kwargs) -> LLMProvider:
         from .local import LocalBrainProvider  # lazy: avoids httpx unless used
 
         return LocalBrainProvider(**kwargs)
-    raise ValueError(f"Unknown provider '{name}'. Known: ['local', 'mock']")
+    if name in ("anthropic", "openai"):
+        from .frontier import FRONTIER_PROVIDERS  # lazy: avoids httpx unless used
+
+        return FRONTIER_PROVIDERS[name](**kwargs)
+    raise ValueError(
+        f"Unknown provider '{name}'. Known: ['local', 'mock', 'anthropic', 'openai']"
+    )
 
 
 __all__ = ["Completion", "LLMProvider", "Message", "MockProvider", "get_provider"]
