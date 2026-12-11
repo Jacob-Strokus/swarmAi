@@ -1,28 +1,28 @@
 # Security & Responsible Use
 
-swamAi includes capabilities that touch networked systems. Use them only where
-you are legally authorized to do so.
+swarmAI builds AI agents specialized in cyber tasks. It is a framework for
+*deciding* actions, not for carrying them out.
 
-## Authorized use only
+## What this repo does and does not do
 
-The `offensive` capability pack is intended for:
+- **Agents emit intent, not effects.** A specialist outputs an abstract, typed
+  action (e.g. `ScanNetwork`, `ExploitService`) as JSON. swarmAI contains no code
+  that performs those actions against any system — no scanners, no exploits, no
+  payloads, no delivery.
+- **Execution lives elsewhere.** Whatever drives the swarm (the swarm-lab range)
+  is responsible for executing actions and for gating them. Intended use is inside
+  an authorized, isolated, instrumented range — to study how specialized agent
+  swarms behave and to produce insight for defenders and researchers.
+- **Authorized environments only.** Use the swarm only against environments you
+  own or are explicitly authorized to operate in. Unauthorized access of systems
+  you do not control may be illegal (e.g. the U.S. Computer Fraud and Abuse Act and
+  equivalents).
 
-- Assets **you own**, or
-- Engagements where you have **written authorization** (a signed scope / rules
-  of engagement).
+## Brains
 
-Unauthorized scanning or access of systems you do not own or control may be
-illegal in your jurisdiction (e.g. the U.S. Computer Fraud and Abuse Act and
-equivalents elsewhere).
-
-## Controls built into the framework
-
-- **Scope enforcement in code.** Every active action is checked against
-  `ScopeGuard`, constructed from the mission's explicit `scope` list. An empty
-  scope refuses all active actions. There is no override flag.
-- **No weaponization.** The project deliberately excludes exploitation payloads,
-  malware, C2, and delivery mechanisms. Recon primitives are limited to standard
-  passive/light techniques (DNS resolution, HTTP service fingerprinting).
+The training package fine-tunes small local models on task datasets. Treat both
+the datasets and the resulting brains as artifacts intended for use within an
+authorized range, and keep them scoped accordingly.
 
 ## Reporting a vulnerability
 

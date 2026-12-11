@@ -1,105 +1,67 @@
-"""swamAi command-line entrypoint.
+"""swarmAI command-line entrypoint.
 
-    python -m swarm search "post-quantum key exchange"
-    python -m swarm ids --events sample_events.json
-    python -m swarm recon example.com --scope "*.example.com"
+    swarm brains                       # list available specialized brains
+    swarm assemble recon operator      # build a swarm and run one offline turn
+
+The CLI is for inspection and a keyless smoke test. Driving a swarm against a
+real range is done programmatically by the harness (swarm-lab), not here.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 
-from .capabilities.intrusion_detection import build_ids_swarm
-from .capabilities.offensive import build_recon_swarm
-from .capabilities.search import build_search_swarm
-from .core import Mission, Swarm
-from .general import GeneralSwarm
-from .providers import get_provider
+from .assembly import assemble, frontier_backend, local_backend, mock_backend
+from .brains import default_registry
+from .core.mission import Mission
 
 
-def _factory(name: str | None):
-    return lambda: get_provider(name)
+def _cmd_brains(args) -> None:
+    reg = default_registry()
+    for spec in reg.all():
+        actions = ", ".join(spec.actions)
+        print(f"{spec.name:10s} {spec.model_tag:22s} [{actions}]")
+        print(f"           {spec.description}")
 
 
-async def _chat(args) -> None:
-    """General swarm: free-form objective in, synthesized answer out."""
-    swarm = GeneralSwarm(_factory(args.provider), rounds=args.rounds)
-
-    async def handle(objective: str) -> None:
-        result = await swarm.run(objective)
-        team = ", ".join(name for name, _ in result["plan"])
-        print(f"\n[swarm assembled: {team}]\n")
-        print(result["report"])
-
-    if args.objective:
-        await handle(" ".join(args.objective))
-        return
-    # Interactive REPL.
-    print("swamAi — talk to the swarm. Type an objective, or 'exit'.")
-    while True:
-        try:
-            line = input("\nyou> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            break
-        if line.lower() in {"exit", "quit", ":q"}:
-            break
-        if line:
-            await handle(line)
-
-
-async def _run(args) -> None:
-    if args.command == "chat":
-        await _chat(args)
-        return
-
-    provider_name = args.provider
-    factory = _factory(provider_name)
-
-    if args.command == "search":
-        agents = build_search_swarm(factory)
-        mission = Mission(objective=args.query, max_rounds=args.rounds)
-    elif args.command == "ids":
-        events = json.load(open(args.events)) if args.events else []
-        agents = build_ids_swarm(factory)
-        mission = Mission(objective="Triage security events", params={"events": events}, max_rounds=args.rounds)
-    elif args.command == "recon":
-        agents = build_recon_swarm(factory)
-        mission = Mission(
-            objective=f"Recon of {', '.join(args.targets)}",
-            params={"targets": args.targets},
-            scope=args.scope,
-            max_rounds=args.rounds,
-        )
-    else:  # pragma: no cover
-        raise SystemExit("unknown command")
-
-    swarm = Swarm(agents, coordinator=get_provider(provider_name))
-    result = await swarm.run(mission)
-    print(result["report"])
+async def _cmd_assemble(args) -> None:
+    if args.frontier:
+        backend, label = frontier_backend(args.frontier, args.model or None), args.frontier
+    elif args.local:
+        backend, label = local_backend(), "local"
+    else:
+        backend, label = mock_backend(), "mock"
+    swarm = assemble(args.specializations, backend=backend)
+    mission = Mission(objective=args.objective or "demonstrate one coordinated turn")
+    # A single observation to show the swarm emits actions. A real run is driven
+    # step by step by the harness; this is just a smoke test.
+    swarm.observe({"known_networks": "192.168.1.0/24", "controlled_hosts": "attacker"})
+    actions = await swarm.decide(mission)
+    print(f"[swarm: {', '.join(swarm.roster)}]  backend={label}\n")
+    for name, action in actions.items():
+        print(f"{name:10s} -> {action.to_json()}")
+    if not actions:
+        print("(no valid actions this turn)")
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="swarm", description="swamAi swarm runner")
-    p.add_argument("--provider", default=None, help="mock|anthropic|openai|ollama (default $SWARM_PROVIDER or mock)")
-    p.add_argument("--rounds", type=int, default=2)
+    p = argparse.ArgumentParser(prog="swarm", description="swarmAI swarm runner")
     sub = p.add_subparsers(dest="command", required=True)
 
-    c = sub.add_parser("chat", help="talk to a general swarm; omit text for interactive mode")
-    c.add_argument("objective", nargs="*", help="free-form objective (quotes optional)")
+    sub.add_parser("brains", help="list available specialized brains")
 
-    s = sub.add_parser("search")
-    s.add_argument("query")
-
-    i = sub.add_parser("ids")
-    i.add_argument("--events", help="path to JSON list of events")
-
-    r = sub.add_parser("recon")
-    r.add_argument("targets", nargs="+")
-    r.add_argument("--scope", nargs="*", default=[], help="authorized hosts/CIDRs, e.g. *.example.com 10.0.0.0/24")
+    a = sub.add_parser("assemble", help="assemble a swarm and run one offline turn")
+    a.add_argument("specializations", nargs="+", help="e.g. recon operator triage")
+    a.add_argument("--objective", default="", help="mission objective")
+    a.add_argument("--local", action="store_true", help="serve real brains via Ollama")
+    a.add_argument("--frontier", choices=["anthropic", "openai"], help="use a frontier lab model instead")
+    a.add_argument("--model", default="", help="override the frontier model name")
 
     args = p.parse_args()
-    asyncio.run(_run(args))
+    if args.command == "brains":
+        _cmd_brains(args)
+    elif args.command == "assemble":
+        asyncio.run(_cmd_assemble(args))
 
 
 if __name__ == "__main__":

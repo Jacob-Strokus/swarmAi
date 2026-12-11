@@ -1,9 +1,15 @@
-"""Real LLM backends: Anthropic, OpenAI, and Ollama.
+"""Frontier-lab brains: Anthropic and OpenAI.
 
-All three share the same `LLMProvider` contract. `httpx` is imported lazily so
-the core swarm (and the mock-driven tests) never require it to be installed.
-Keys come from the environment:  ANTHROPIC_API_KEY / OPENAI_API_KEY.
-Ollama defaults to a local daemon at http://localhost:11434.
+An optional escalation path. The default swarm runs on local fine-tuned brains
+(cheap, offline, controllable); when a scenario is hard enough to want a frontier
+model's raw capability, back some or all specialists with one of these instead.
+
+A frontier brain is *not* fine-tuned on the task — it gets the same persona and
+action vocabulary through the agent's system prompt, so it drops into the same
+`LLMProvider` contract with no agent changes. `httpx` is imported lazily; install
+with the `frontier` extra:  pip install 'swarmai[frontier]'.
+
+Keys come from the environment: ANTHROPIC_API_KEY / OPENAI_API_KEY.
 """
 from __future__ import annotations
 
@@ -18,7 +24,7 @@ def _httpx():
         import httpx  # noqa: WPS433 (lazy import by design)
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError(
-            "Remote providers need httpx: pip install 'swamai[remote]'"
+            "Frontier providers need httpx: pip install 'swarmai[frontier]'"
         ) from exc
     return httpx
 
@@ -85,26 +91,5 @@ class OpenAIProvider(LLMProvider):
         return Completion(content=text, raw=data, usage=data.get("usage", {}))
 
 
-class OllamaProvider(LLMProvider):
-    name = "ollama"
-
-    def __init__(self, model: str = "llama3.1", host: str | None = None) -> None:
-        self.model = model
-        self.host = host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-
-    async def complete(self, messages: list[Message], *, temperature=0.2, max_tokens=1024, **kw) -> Completion:
-        httpx = _httpx()
-        turns = [{"role": m.role, "content": m.content} for m in messages]
-        async with httpx.AsyncClient(timeout=300) as client:
-            r = await client.post(
-                f"{self.host}/api/chat",
-                json={
-                    "model": self.model,
-                    "messages": turns,
-                    "stream": False,
-                    "options": {"temperature": temperature, "num_predict": max_tokens},
-                },
-            )
-            r.raise_for_status()
-            data = r.json()
-        return Completion(content=data["message"]["content"], raw=data)
+#: Frontier backends by name, for the provider factory and frontier_backend().
+FRONTIER_PROVIDERS = {"anthropic": AnthropicProvider, "openai": OpenAIProvider}

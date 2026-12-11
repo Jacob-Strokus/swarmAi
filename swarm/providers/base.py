@@ -1,8 +1,8 @@
 """Provider-agnostic LLM interface.
 
-Every backend (Anthropic, OpenAI, Ollama, a mock) implements `LLMProvider`
-so the swarm never depends on a specific vendor. Agents talk to this
-interface only.
+Every brain (a local fine-tuned model, or the offline mock) implements
+`LLMProvider`, so an agent never depends on how its brain is served. Agents talk
+to this interface only.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class Completion:
 
 
 class LLMProvider(abc.ABC):
-    """Minimal async contract shared by all backends."""
+    """Minimal async contract shared by all brains."""
 
     name: str = "base"
 

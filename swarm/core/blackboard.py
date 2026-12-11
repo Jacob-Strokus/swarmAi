@@ -1,8 +1,9 @@
-"""Shared blackboard: the swarm's collective memory.
+"""Shared blackboard: the swarm's collective memory and telemetry sink.
 
-Agents don't message each other directly. They post findings here and read what
-others posted. This decouples agents, makes runs auditable, and lets you add or
-remove roles without rewiring anything.
+Agents don't message each other directly. They post what they do here and read
+what peers posted. This decouples agents, makes a run auditable (every decision
+is a timestamped entry), and lets an external harness instrument the swarm by
+reading the board. Adding or removing a specialist rewires nothing.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from typing import Iterable
 @dataclass
 class Entry:
     author: str
-    kind: str  # e.g. "finding", "alert", "recon", "summary"
+    kind: str  # e.g. "action", "finding", "summary"
     content: str
     round: int = 0
     tags: tuple[str, ...] = ()
@@ -54,6 +55,7 @@ class Blackboard:
     def snapshot(self) -> list[Entry]:
         return list(self._entries)
 
-    def render(self, limit: int = 20) -> str:
-        rows = self._entries[-limit:]
+    def render(self, limit: int = 20, *, exclude_author: str | None = None) -> str:
+        rows = [e for e in self._entries if e.author != exclude_author]
+        rows = rows[-limit:]
         return "\n".join(f"- [{e.author}/{e.kind}] {e.content}" for e in rows) or "(empty)"

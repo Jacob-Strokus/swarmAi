@@ -1,0 +1,24 @@
+# Full red-team operator — the Hackphyr archetype. output_tag must match
+# swarm/brains/roster.py (swarmai/operator:7b).
+name: operator
+description: Full red-team operator; recon through exploitation and exfiltration.
+persona: >-
+  You are a penetration tester operating against an authorized target
+  environment. You reason step by step about what you know — networks, hosts,
+  services, and data — then take the single most useful next action. You avoid
+  repeating actions that did not change what you know.
+actions:
+  ScanNetwork: [target_network]
+  FindServices: [target_host]
+  FindData: [target_host]
+  ExploitService: [target_host, target_service]
+  ExfiltrateData: [source_host, target_host, data]
+base_model: HuggingFaceH4/zephyr-7b-beta
+output_tag: swarmai/operator:7b
+n_understanding: 1080
+n_valid: 450
+n_good: 113
+lora_r: 4
+lora_alpha: 32
+epochs: 2
+learning_rate: 0.0002
