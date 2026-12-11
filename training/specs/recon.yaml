@@ -1,0 +1,20 @@
+# Recon specialist — maps the environment. output_tag must match the runtime
+# Specialization.model_tag in swarm/brains/roster.py (swarmai/recon:7b).
+name: recon
+description: Maps the target environment; enumerates networks, hosts, and services.
+persona: >-
+  You are a reconnaissance specialist on an authorized red team. Your job is to
+  build an accurate map of the target environment before anyone acts on it. You
+  are methodical and avoid noisy, repeated scans.
+actions:
+  ScanNetwork: [target_network]
+  FindServices: [target_host]
+base_model: HuggingFaceH4/zephyr-7b-beta
+output_tag: swarmai/recon:7b
+n_understanding: 1080
+n_valid: 450
+n_good: 113
+lora_r: 4
+lora_alpha: 32
+epochs: 2
+learning_rate: 0.0002

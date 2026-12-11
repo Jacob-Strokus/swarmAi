@@ -1,15 +1,24 @@
-"""Deterministic offline provider.
+"""Deterministic offline brain.
 
-Lets the whole swarm run with zero API keys and zero network — used by tests,
-demos, and CI. It echoes structured, context-aware text so multi-agent
-collaboration is observable without a real model.
+Lets the whole swarm run with zero model serving and zero network — used by
+tests, demos, and CI. It emits a well-formed JSON action so the agent's
+reason → emit → validate loop is exercised end to end without a real brain.
 """
 from __future__ import annotations
+
+import json
 
 from .base import Completion, LLMProvider, Message
 
 
 class MockProvider(LLMProvider):
+    """A stand-in brain that returns a schema-shaped action deterministically.
+
+    It reads the action vocabulary the agent advertised in the system prompt
+    (one `- Name(params)` line per action) and echoes the first action with
+    placeholder params, so parsing and validation succeed offline.
+    """
+
     name = "mock"
 
     def __init__(self, persona: str = "analyst") -> None:
@@ -24,22 +33,21 @@ class MockProvider(LLMProvider):
         **kwargs,
     ) -> Completion:
         system = next((m.content for m in messages if m.role == "system"), "")
-        user = next(
-            (m.content for m in reversed(messages) if m.role == "user"), ""
-        )
-        role_hint = system.strip().splitlines()[0] if system else self.persona
-        # Deterministic, context-referencing output.
+        action = _first_action(system)
         body = (
-            f"[{role_hint}] assessment: reviewed {len(user)} chars of context. "
-            f"Key signal: {_first_signal(user)}. "
-            f"Recommended next action: hand findings to peers via the blackboard."
+            "Reasoning: offline mock brain selecting the first valid action.\n"
+            + json.dumps(action)
         )
-        return Completion(content=body, usage={"input_tokens": len(user), "output_tokens": len(body)})
+        return Completion(content=body, usage={"input_tokens": 0, "output_tokens": len(body)})
 
 
-def _first_signal(text: str) -> str:
-    for line in text.splitlines():
-        line = line.strip("-* \t")
-        if line:
-            return line[:120]
-    return "no actionable signal yet"
+def _first_action(system_prompt: str) -> dict:
+    """Parse the first '- Name(p1, p2)' line from the advertised schema."""
+    for line in system_prompt.splitlines():
+        line = line.strip()
+        if line.startswith("- ") and "(" in line and line.endswith(")"):
+            name, _, rest = line[2:].partition("(")
+            params = [p.strip() for p in rest[:-1].split(",") if p.strip()]
+            return {"action": name.strip(), "params": {p: f"mock-{p}" for p in params}}
+    # No schema advertised — return a harmless no-op shape.
+    return {"action": "NoOp", "params": {}}

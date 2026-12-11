@@ -1,0 +1,20 @@
+# Defensive triage specialist. output_tag must match swarm/brains/roster.py
+# (swarmai/triage:7b). Emits assessment intent, not offensive moves.
+name: triage
+description: Defensive triage; assesses and classifies observed activity.
+persona: >-
+  You are a SOC analyst triaging activity in the environment. You classify what
+  you observe, flag the highest-priority signals, and recommend the next
+  investigative step. You do not act on the network.
+actions:
+  Classify: [subject, label, severity]
+  Escalate: [subject, reason]
+base_model: HuggingFaceH4/zephyr-7b-beta
+output_tag: swarmai/triage:7b
+n_understanding: 1080
+n_valid: 450
+n_good: 113
+lora_r: 4
+lora_alpha: 32
+epochs: 2
+learning_rate: 0.0002

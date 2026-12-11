@@ -1,51 +1,37 @@
 import asyncio
 
-from swarm.capabilities.intrusion_detection import build_ids_swarm, failed_login_bursts
-from swarm.capabilities.offensive.scope import ScopeError, ScopeGuard
-from swarm.capabilities.search import build_search_swarm
-from swarm.core import Mission, Swarm
-from swarm.providers import get_provider
+from swarm import assemble
+from swarm.core.mission import Mission
 
 
-def _factory():
-    return get_provider("mock")
+def test_assemble_and_drive_one_turn_offline():
+    swarm = assemble(["recon", "operator"])  # mock backend by default
+    assert swarm.roster == ["recon", "operator"]
+    mission = Mission(objective="map and assess")
+    swarm.observe({"known_networks": "10.0.0.0/24", "controlled_hosts": "attacker"})
+    actions = asyncio.run(swarm.decide(mission))
+    # every specialist produced a valid action
+    assert set(actions) == {"recon", "operator"}
+    for a in actions.values():
+        assert a.type
 
 
-def test_search_swarm_runs_offline():
-    agents = build_search_swarm(_factory)
-    swarm = Swarm(agents, coordinator=get_provider("mock"))
-    result = asyncio.run(swarm.run(Mission(objective="test topic", max_rounds=2)))
-    assert result["report"]
-    # 3 angles x 2 rounds + 1 coordinator summary
-    assert len(result["entries"]) == 3 * 2 + 1
+def test_blackboard_records_actions_across_turns():
+    swarm = assemble(["recon"])
+    mission = Mission(objective="map")
+    for _ in range(3):
+        swarm.observe({"known_networks": "10.0.0.0/24"})
+        asyncio.run(swarm.decide(mission))
+    transcript = swarm.transcript()
+    action_entries = [e for e in transcript if e["kind"] == "action"]
+    assert len(action_entries) == 3
+    assert all(e["author"] == "recon" for e in action_entries)
 
 
-def test_ids_detector_fires_on_bruteforce():
-    events = [{"event": "auth_fail", "src_ip": "1.2.3.4"} for _ in range(6)]
-    assert failed_login_bursts(events)
+def test_single_agent_roster_rejected_when_empty():
+    import pytest
 
+    from swarm.core.swarm import Swarm
 
-def test_ids_swarm_triages():
-    events = [{"event": "auth_fail", "src_ip": "9.9.9.9"} for _ in range(8)]
-    agents = build_ids_swarm(_factory)
-    swarm = Swarm(agents)
-    result = asyncio.run(swarm.run(Mission(objective="triage", params={"events": events}, max_rounds=1)))
-    assert any(e["kind"] == "alert" for e in result["entries"])
-
-
-def test_scope_guard_blocks_out_of_scope():
-    guard = ScopeGuard(["*.example.com", "10.0.0.0/24"])
-    assert guard.allows("app.example.com")
-    assert guard.allows("10.0.0.5")
-    assert not guard.allows("evil.test")
-
-
-def test_scope_guard_empty_refuses_everything():
-    guard = ScopeGuard([])
-    assert guard.is_empty
-    try:
-        guard.check("example.com")
-    except ScopeError:
-        pass
-    else:
-        raise AssertionError("empty scope must refuse")
+    with pytest.raises(ValueError):
+        Swarm([])

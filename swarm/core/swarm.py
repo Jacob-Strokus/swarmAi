@@ -1,55 +1,102 @@
-"""The orchestrator.
+"""The swarm: specialists formed into a cooperating team, driven by a harness.
 
-Runs all agents concurrently for N rounds over a shared blackboard, then lets an
-optional coordinator synthesize a final report. Agents see each other's work
-between rounds, so later rounds build on earlier findings.
+swarmAI builds the swarm; it does not own the environment or the episode loop.
+The pattern is inversion of control: an external harness (the swarm-lab range)
+owns the loop and calls `observe()` then `decide()` each step —
+
+    swarm = Swarm.assemble(specs, backend)
+    obs = range.reset()
+    while not done:
+        swarm.observe(obs)
+        actions = await swarm.decide(mission)   # {agent_name: Action}
+        obs, done = range.apply(actions)        # range lives in swarm-lab
+
+Each step, every agent decides one action given the current observation and a
+snapshot of peer activity from the shared blackboard. Agents coordinate *across*
+steps: an action posted this step is visible to peers on the next, so the team
+divides the topology instead of duplicating work. The blackboard is also the
+telemetry the harness reads back.
 """
 from __future__ import annotations
 
 import asyncio
+from typing import Callable
 
-from ..providers.base import LLMProvider, Message
-from .agent import Agent
+from ..brains.registry import Specialization
+from ..providers.base import LLMProvider
+from .actions import Action
+from .agent import Agent, Decision
 from .blackboard import Blackboard, Entry
 from .mission import Mission
 
+#: How a specialization is bound to a brain. mock/local backends build these.
+BrainBackend = Callable[[Specialization], LLMProvider]
+
 
 class Swarm:
-    def __init__(self, agents: list[Agent], *, coordinator: LLMProvider | None = None) -> None:
+    def __init__(self, agents: list[Agent]) -> None:
         if not agents:
             raise ValueError("A swarm needs at least one agent.")
         self.agents = agents
-        self.coordinator = coordinator
         self.blackboard = Blackboard()
+        self._observation: object = None
+        self._round = 0
 
-    async def run(self, mission: Mission) -> dict:
-        for rnd in range(1, mission.max_rounds + 1):
-            await asyncio.gather(
-                *(a.run_round(mission, self.blackboard, rnd) for a in self.agents)
+    @classmethod
+    def assemble(cls, specs: list[Specialization], backend: BrainBackend) -> "Swarm":
+        """Build a swarm by binding each specialization to a brain."""
+        if not specs:
+            raise ValueError("assemble() needs at least one specialization.")
+        return cls([Agent(spec, backend(spec)) for spec in specs])
+
+    @property
+    def roster(self) -> list[str]:
+        return [a.name for a in self.agents]
+
+    def observe(self, observation: object) -> None:
+        """Make the harness's current observation available to all agents."""
+        self._observation = observation
+
+    async def decide(self, mission: Mission) -> dict[str, Action]:
+        """Run one swarm turn: every agent emits one action, posted to the board.
+
+        Returns the valid actions keyed by agent name. Invalid decisions (the
+        brain failed even after a repair) are posted as tagged entries and
+        omitted from the returned mapping.
+        """
+        self._round += 1
+        peer_ctx = self.blackboard.render(limit=20)
+        decisions: list[Decision] = await asyncio.gather(
+            *(
+                a.decide(self._observation, mission=mission, peer_context=peer_ctx)
+                for a in self.agents
             )
-        report = await self._synthesize(mission)
-        return {
-            "objective": mission.objective,
-            "report": report,
-            "entries": [e.__dict__ for e in self.blackboard.snapshot()],
-        }
+        )
 
-    async def _synthesize(self, mission: Mission) -> str:
-        findings = self.blackboard.render(limit=100)
-        if self.coordinator is None:
-            return f"Mission: {mission.objective}\n\nCollected findings:\n{findings}"
-        completion = await self.coordinator.complete(
-            [
-                Message(
-                    "system",
-                    "You are the swarm coordinator. Synthesize the agents' findings "
-                    "into a single, decision-ready brief. Note agreements, conflicts, "
-                    "and the top recommended actions.",
-                ),
-                Message("user", f"Objective: {mission.objective}\n\nFindings:\n{findings}"),
-            ]
-        )
-        await self.blackboard.post(
-            Entry(author="coordinator", kind="summary", content=completion.content, round=mission.max_rounds)
-        )
-        return completion.content
+        actions: dict[str, Action] = {}
+        for d in decisions:
+            if d.valid and d.action is not None:
+                actions[d.agent] = d.action
+                await self.blackboard.post(
+                    Entry(
+                        author=d.agent,
+                        kind="action",
+                        content=d.action.to_json(),
+                        round=self._round,
+                    )
+                )
+            else:
+                await self.blackboard.post(
+                    Entry(
+                        author=d.agent,
+                        kind="invalid",
+                        content="failed to produce a valid action",
+                        round=self._round,
+                        tags=("invalid",),
+                    )
+                )
+        return actions
+
+    def transcript(self) -> list[dict]:
+        """The full blackboard as plain dicts — the run's audit trail."""
+        return [e.__dict__ for e in self.blackboard.snapshot()]
